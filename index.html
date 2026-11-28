@@ -99,6 +99,7 @@
   .codigo:empty { display: none; }
   .lateral .btn { width: 100%; background: var(--acento); color: var(--sobre-acento); border-color: var(--acento); }
   .entrada .nota + label { margin-top: 0; }
+  .salir { margin-top: auto; background: transparent; border: 0; padding: .3rem 0; text-align: left; color: inherit; font-size: .85rem; text-decoration: underline; }
   .lista { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
   .lista button { width: 100%; text-align: left; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, var(--sobre-principal) 45%, var(--principal)); padding: .55rem .7rem; font-size: .85rem; }
   .lista button b { margin-right: .5rem; }
@@ -733,10 +734,17 @@ const VistaPantalla = {
       cruceA: "",
       cruceB: "",
       imagenRota: false,
-      url: location.origin + location.pathname + location.search
+      demo: DEMO,
+      urlPropia: location.origin + location.pathname + location.search
     };
   },
   computed: {
+    /* Dirección que se muestra y va en el QR: la de la fila "Enlace para
+       participantes" de Config si hay una válida; si no, la de esta página. */
+    url() {
+      const e = this.datos ? String(this.datos.enlace || "").trim() : "";
+      return /^https:\/\/[^\s"'<>]+$/.test(e) ? e : this.urlPropia;
+    },
     urlCorta() { return this.url.replace(/^https?:\/\//, ""); },
     salaAbierta() { return this.datos.estado.sala !== false; },
     activa() { return this.datos.preguntas.find(p => p.id === this.datos.estado.activa) || null; },
@@ -762,6 +770,9 @@ const VistaPantalla = {
       return lista;
     }
   },
+  watch: {
+    url() { this.$nextTick(() => this.dibujarQR()); }
+  },
   created() { this.reloj = null; this.parado = false; this.turno = 0; },
   mounted() { if (this.clave) this.empezar(); },
   beforeUnmount() { this.parado = true; clearTimeout(this.reloj); },
@@ -773,6 +784,13 @@ const VistaPantalla = {
       this.clave = c; this.error = "";
       guardarSesion("encuesta-clave", c);
       this.empezar();
+    },
+    /* Olvida la clave en este navegador y vuelve a pedirla. */
+    salir() {
+      clearTimeout(this.reloj);
+      this.turno++;
+      borrarSesion("encuesta-clave");
+      this.clave = ""; this.claveBorrador = ""; this.datos = null; this.error = "";
     },
     empezar() {
       this.refrescar();
@@ -844,6 +862,7 @@ const VistaPantalla = {
             <button type="button" :disabled="!salaAbierta" :aria-current="siNo(q.id === datos.estado.activa)" @click="orden('activar', { pregunta: q.id })"><b>{{ q.id }}</b>{{ q.texto }}</button>
           </li>
         </ol>
+        <button v-if="!demo" class="salir" type="button" @click="salir">Cerrar sesión de presentación</button>
       </aside>
 
       <section v-if="datos" class="principal">
@@ -976,6 +995,7 @@ const VistaPantalla = {
 
 function leerSesion(k) { try { return sessionStorage.getItem(k); } catch (e) { return memoria["s:" + k] || null; } }
 function guardarSesion(k, v) { memoria["s:" + k] = v; try { sessionStorage.setItem(k, v); } catch (e) {} }
+function borrarSesion(k) { delete memoria["s:" + k]; try { sessionStorage.removeItem(k); } catch (e) {} }
 
 /* =====================================================================
    APLICACIÓN
