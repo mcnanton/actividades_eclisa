@@ -92,6 +92,11 @@
   .qr { display: flex; margin-top: .7rem; }
   .qr:empty { display: none; }
   .qr img, .qr canvas { max-width: 100%; height: auto; }
+  .codigo { margin-top: .7rem; }
+  .codigo b { display: block; font-size: 1.7rem; letter-spacing: .18em; line-height: 1.2; }
+  .codigo:empty { display: none; }
+  .lateral .btn { width: 100%; background: var(--acento); color: var(--sobre-acento); border-color: var(--acento); }
+  .entrada .nota + label { margin-top: 0; }
   .lista { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
   .lista button { width: 100%; text-align: left; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, var(--sobre-principal) 45%, var(--principal)); padding: .55rem .7rem; font-size: .85rem; }
   .lista button b { margin-right: .5rem; }
@@ -338,23 +343,28 @@ const DEMO_PREGUNTAS = [
   { id: "C", texto: "De este evento busco llevarme…", tipo: "multiple", opciones: ["Contactos", "Oportunidades de financiación", "Oportunidades de colaboración", "Conocimiento temático", "Dar a conocer mi proyecto"] },
   { id: "D", texto: "¿Quién falta? ¿Quién no está presente hoy?", tipo: "nube", opciones: [] }
 ];
+const DEMO_CODIGO = "DEMO";
 function demo(accion, d) {
   const s = leerJSON("encuesta-demo", {});
-  s.estado = s.estado || { activa: "", abierta: false };
+  s.estado = s.estado || { activa: "", abierta: false, sala: false };
   s.gente = s.gente || {};
   const fin = r => { guardar("encuesta-demo", JSON.stringify(s)); return r; };
-  const q = DEMO_PREGUNTAS.find(p => p.id === s.estado.activa) || null;
+  const sala = !!s.estado.sala;
+  const q = (sala && DEMO_PREGUNTAS.find(p => p.id === s.estado.activa)) || null;
   const base = { ok: true, titulo: DEMO_EVENTO.titulo, subtitulo: DEMO_EVENTO.subtitulo, tema: DEMO_EVENTO.tema };
-  if (accion === "estado") return Object.assign(base, { pregunta: q, abierta: !!(q && s.estado.abierta) });
+  if (accion === "estado") return Object.assign(base, { sala, pideCodigo: true, pregunta: q, abierta: !!(q && s.estado.abierta) });
   if (accion === "unirse") {
+    if (!sala) return { ok: false, error: "sala" };
+    if (String(d.codigo || "").trim().toUpperCase() !== DEMO_CODIGO) return { ok: false, error: "codigo" };
     s.gente[d.pid] = s.gente[d.pid] || { r: {} };
     s.gente[d.pid].nombre = d.nombre;
     return fin({ ok: true });
   }
   if (accion === "responder") {
+    if (!sala) return { ok: false, error: "sala" };
     if (!q || q.id !== d.pregunta) return { ok: false, error: "cambio" };
     if (!s.estado.abierta) return { ok: false, error: "cerrada" };
-    s.gente[d.pid] = s.gente[d.pid] || { nombre: d.nombre, r: {} };
+    if (!s.gente[d.pid]) return { ok: false, error: "registro" };
     s.gente[d.pid].r[q.id] = Array.isArray(d.respuesta)
       ? q.opciones.filter(o => d.respuesta.indexOf(o) >= 0).join("; ") : d.respuesta;
     return fin({ ok: true });
@@ -364,12 +374,19 @@ function demo(accion, d) {
     const columnas = ["participante", "nombre", "actualizado"].concat(DEMO_PREGUNTAS.map(p => p.id));
     const filas = Object.keys(s.gente).map(pid =>
       [pid, s.gente[pid].nombre, ""].concat(DEMO_PREGUNTAS.map(p => s.gente[pid].r[p.id] == null ? "" : s.gente[pid].r[p.id])));
-    return Object.assign(base, { estado: s.estado, preguntas: DEMO_PREGUNTAS, columnas, filas });
+    return Object.assign(base, { codigo: DEMO_CODIGO, estado: s.estado, preguntas: DEMO_PREGUNTAS, columnas, filas });
   }
-  if (accion === "activar") { s.estado = { activa: d.pregunta, abierta: true }; return fin({ ok: true }); }
+  if (accion === "sala") {
+    s.estado = d.abierta ? { activa: s.estado.activa, abierta: s.estado.abierta, sala: true } : { activa: "", abierta: false, sala: false };
+    return fin({ ok: true });
+  }
+  if (accion === "activar") {
+    if (!sala) return { ok: false, error: "sala" };
+    s.estado = { activa: d.pregunta, abierta: true, sala: true }; return fin({ ok: true });
+  }
   if (accion === "abrir") { s.estado.abierta = true; return fin({ ok: true }); }
   if (accion === "cerrar") { s.estado.abierta = false; return fin({ ok: true }); }
-  if (accion === "detener") { s.estado = { activa: "", abierta: false }; return fin({ ok: true }); }
+  if (accion === "detener") { s.estado = { activa: "", abierta: false, sala }; return fin({ ok: true }); }
   return { ok: false, error: "accion" };
 }
 
@@ -429,6 +446,9 @@ const VistaParticipante = {
       pid,
       nombre: leer("encuesta-nombre") || "",
       borrador: "",
+      codigo: "",
+      sala: null,            // null: todavía no se sabe; true o false después del primer contacto
+      pideCodigo: false,
       errorEntrada: "",
       enviadas: leerJSON("encuesta-enviadas", {}),
       pregunta: null,
@@ -487,17 +507,18 @@ const VistaParticipante = {
       if (i >= 0) this.seleccion.splice(i, 1); else this.seleccion.push(o);
     },
     async entrar() {
-      const n = this.borrador.trim();
-      if (!n || this.enviando) return;
+      const n = this.borrador.trim(), c = this.codigo.trim();
+      if (this.enviando) return;
+      if (!n) { this.errorEntrada = "Escribe tu nombre y apellido."; return; }
+      if (this.pideCodigo && !c) { this.errorEntrada = "Escribe el código de sala."; return; }
       this.enviando = true; this.errorEntrada = "";
-      try {
-        const r = await api("unirse", { pid: this.pid, nombre: n });
-        if (!r || !r.ok) throw new Error("rechazado");
-        this.nombre = n; guardar("encuesta-nombre", n);
-      } catch (e) {
-        this.errorEntrada = "No se pudo conectar. Intenta de nuevo.";
-      }
+      let r = null;
+      try { r = await api("unirse", { pid: this.pid, nombre: n, codigo: c }); } catch (e) { r = null; }
       this.enviando = false;
+      if (r && r.ok) { this.nombre = n; guardar("encuesta-nombre", n); return; }
+      this.errorEntrada = r && r.error === "codigo" ? "Código de sala incorrecto."
+        : r && r.error === "sala" ? "La sala está cerrada."
+        : "No se pudo conectar. Intenta de nuevo.";
     },
     async enviar() {
       const q = this.pregunta, s = this.seleccion;
@@ -516,7 +537,9 @@ const VistaParticipante = {
         this.enviadas[q.id] = valor;
         guardar("encuesta-enviadas", JSON.stringify(this.enviadas));
         this.mensaje = null;
-      } else if (r && (r.error === "cerrada" || r.error === "cambio")) {
+      } else if (r && r.error === "registro") {
+        this.mensaje = null; this.nombre = ""; borrar("encuesta-nombre");
+      } else if (r && (r.error === "cerrada" || r.error === "cambio" || r.error === "sala")) {
         this.mensaje = { tipo: "mal", texto: "La votación de esta pregunta ya cerró." };
         this.ciclo();
       } else {
@@ -531,6 +554,8 @@ const VistaParticipante = {
         if (this.parado) return;
         if (r && r.ok) {
           this.$emit("evento", r);
+          this.sala = r.sala !== false;
+          this.pideCodigo = !!r.pideCodigo;
           if (JSON.stringify(r.pregunta || null) !== JSON.stringify(this.pregunta)) this.pregunta = r.pregunta || null;
           this.abierta = !!r.abierta;
         }
@@ -545,13 +570,26 @@ const VistaParticipante = {
         <span class="nota">{{ nombre }}</span>
       </header>
       <main>
-        <div v-if="!nombre" class="tarjeta entrada">
+        <p v-if="sala === null" class="nota">Conectando…</p>
+
+        <div v-else-if="!sala" class="espera">
+          <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
+          <h1><span class="pulso"></span>{{ nombre ? 'La sala está cerrada' : 'La sala todavía no está abierta' }}</h1>
+          <p class="nota">Esta pantalla se actualiza sola.</p>
+        </div>
+
+        <div v-else-if="!nombre" class="tarjeta entrada">
           <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
           <h1>Encuesta en vivo</h1>
           <p v-if="subtitulo" class="nota">{{ subtitulo }}</p>
           <label for="nombre">Nombre y apellido</label>
           <input id="nombre" type="text" maxlength="60" autocomplete="name" v-model="borrador" @keydown.enter.prevent="entrar">
           <p class="nota">Se usa para relacionar tus respuestas entre preguntas.</p>
+          <template v-if="pideCodigo">
+            <label for="codigo">Código de sala</label>
+            <input id="codigo" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" v-model="codigo" @keydown.enter.prevent="entrar">
+            <p class="nota">Está en la pantalla del evento.</p>
+          </template>
           <button class="btn" type="button" :disabled="enviando" @click="entrar">Entrar</button>
           <p class="estado mal" role="status">{{ errorEntrada }}</p>
         </div>
@@ -611,6 +649,7 @@ const VistaPantalla = {
   },
   computed: {
     urlCorta() { return this.url.replace(/^https?:\/\//, ""); },
+    salaAbierta() { return this.datos.estado.sala !== false; },
     activa() { return this.datos.preguntas.find(p => p.id === this.datos.estado.activa) || null; },
     /* La pregunta que sigue a la activa; la primera si no hay ninguna activa. */
     siguiente() {
@@ -701,12 +740,14 @@ const VistaPantalla = {
           <div class="nota">Para participar entra a</div>
           <div class="url">{{ urlCorta }}</div>
           <div class="qr" ref="qr"></div>
+          <div v-if="datos && datos.codigo" class="codigo"><span class="nota">Código de sala</span><b>{{ datos.codigo }}</b></div>
         </div>
+        <button v-if="datos" class="btn chico" type="button" @click="orden('sala', { abierta: !salaAbierta })">{{ salaAbierta ? 'Cerrar sala' : 'Abrir sala' }}</button>
         <p class="nota">{{ datos ? datos.filas.length : 0 }} participantes conectados</p>
         <div class="nota">Preguntas (clic para lanzar)</div>
         <ol v-if="datos" class="lista">
           <li v-for="q in datos.preguntas" :key="q.id">
-            <button type="button" :aria-current="siNo(q.id === datos.estado.activa)" @click="orden('activar', { pregunta: q.id })"><b>{{ q.id }}</b>{{ q.texto }}</button>
+            <button type="button" :disabled="!salaAbierta" :aria-current="siNo(q.id === datos.estado.activa)" @click="orden('activar', { pregunta: q.id })"><b>{{ q.id }}</b>{{ q.texto }}</button>
           </li>
         </ol>
       </aside>
@@ -726,7 +767,13 @@ const VistaPantalla = {
         </div>
 
         <template v-if="pestana === 'vivo'">
-          <template v-if="!activa">
+          <template v-if="!salaAbierta">
+            <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
+            <h1>La sala está cerrada</h1>
+            <p class="conteo">Nadie puede entrar ni responder hasta que la abras.</p>
+            <button class="btn" type="button" @click="orden('sala', { abierta: true })">Abrir sala</button>
+          </template>
+          <template v-else-if="!activa">
             <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
             <h1>Elige una pregunta para empezar</h1>
             <p class="conteo">Los participantes ven una pantalla de espera hasta que lances una. También puedes hacer clic en cualquier pregunta de la lista.</p>
@@ -874,6 +921,7 @@ const Raiz = {
       <button type="button" class="btn chico" :class="{ sec: modo !== 'participante' }" @click="modo = 'participante'">Participante</button>
       <button type="button" class="btn chico" :class="{ sec: modo !== 'pantalla' }" @click="modo = 'pantalla'">Presentador</button>
       <button type="button" class="btn chico sec" @click="otroParticipante">Sumar otro participante</button>
+      <span>Código de sala: DEMO</span>
     </div>
     <vista-pantalla v-if="modo === 'pantalla'" v-bind="evento" @evento="recibir"></vista-pantalla>
     <vista-participante v-else :key="ronda" v-bind="evento" @evento="recibir"></vista-participante>
