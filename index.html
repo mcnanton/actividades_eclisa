@@ -284,16 +284,24 @@ function cruceDe(datos, qa, qb) {
     multiple: qa.tipo === "multiple" || qb.tipo === "multiple"
   };
 }
-/* --- nube de palabras: cuenta en cuántas respuestas aparece cada palabra --- */
+/* --- nube de palabras: cuenta en cuántas respuestas aparece cada término --- */
 const PALABRAS_VACIAS = new Set(("a al algo ante bajo cada como con contra cual cuando de del desde donde el ella ellas ellos en entre era es esa ese eso esta este esto estan están fue ha han hay hasta la las le les lo los mas más me mi mis muy ni no nos o otra otro para pero por porque que qué quien quién quienes quiénes se sea ser si sí sin sobre son su sus también tambien te tiene tienen todo todos tu tus un una uno unos unas y ya yo e u").split(" "));
 function nubeDe(valores, max) {
   const cuenta = {};
   valores.forEach(v => {
     const vistas = {};
-    String(v).toLowerCase().split(/[^\p{L}\p{N}]+/u).forEach(w => {
-      if (w.length < 2 || PALABRAS_VACIAS.has(w) || vistas[w]) return;
-      vistas[w] = true;
-      cuenta[w] = (cuenta[w] || 0) + 1;
+    // Cada tramo entre comas es un término. Hasta 4 palabras se cuenta como frase
+    // entera ("sector privado"); si es más largo, se cuenta palabra por palabra.
+    String(v).toLowerCase().split(/[,;\n]+/).forEach(tramo => {
+      let palabras = tramo.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      while (palabras.length && PALABRAS_VACIAS.has(palabras[0])) palabras.shift();
+      while (palabras.length && PALABRAS_VACIAS.has(palabras[palabras.length - 1])) palabras.pop();
+      const terminos = palabras.length <= 4 ? [palabras.join(" ")] : palabras.filter(w => !PALABRAS_VACIAS.has(w));
+      terminos.forEach(w => {
+        if (w.length < 2 || vistas[w]) return;
+        vistas[w] = true;
+        cuenta[w] = (cuenta[w] || 0) + 1;
+      });
     });
   });
   const lista = Object.keys(cuenta).map(w => ({ palabra: w, n: cuenta[w] }))
@@ -388,6 +396,18 @@ function demo(accion, d) {
   if (accion === "cerrar") { s.estado.abierta = false; return fin({ ok: true }); }
   if (accion === "detener") { s.estado = { activa: "", abierta: false, sala }; return fin({ ok: true }); }
   return { ok: false, error: "accion" };
+}
+
+/* Aplica en pantalla el efecto de una orden sin esperar al servidor. */
+function anticipar(estado, accion, extra) {
+  if (accion === "activar") { estado.activa = extra.pregunta; estado.abierta = true; }
+  else if (accion === "abrir") estado.abierta = true;
+  else if (accion === "cerrar") estado.abierta = false;
+  else if (accion === "detener") { estado.activa = ""; estado.abierta = false; }
+  else if (accion === "sala") {
+    estado.sala = !!extra.abierta;
+    if (!extra.abierta) { estado.activa = ""; estado.abierta = false; }
+  }
 }
 
 /* --- una sola puerta de entrada al servidor --- */
@@ -605,7 +625,7 @@ const VistaParticipante = {
 
           <template v-if="pregunta.tipo === 'texto' || pregunta.tipo === 'nube'">
             <textarea :maxlength="pregunta.tipo === 'nube' ? 200 : 500" :aria-label="pregunta.texto" :disabled="!abierta" v-model="seleccion"></textarea>
-            <p v-if="pregunta.tipo === 'nube'" class="nota">Respuesta corta: una o dos oraciones.</p>
+            <p v-if="pregunta.tipo === 'nube'" class="nota">Puedes escribir varias palabras o frases cortas, separadas por comas. Por ejemplo: municipios, sector privado.</p>
           </template>
 
           <template v-else-if="pregunta.tipo === 'escala'">
@@ -672,7 +692,7 @@ const VistaPantalla = {
       return lista;
     }
   },
-  created() { this.reloj = null; this.parado = false; },
+  created() { this.reloj = null; this.parado = false; this.turno = 0; },
   mounted() { if (this.clave) this.empezar(); },
   beforeUnmount() { this.parado = true; clearTimeout(this.reloj); },
   methods: {
@@ -699,15 +719,19 @@ const VistaPantalla = {
       document.head.append(s);
     },
     async orden(accion, extra) {
+      this.turno++;                       // descarta lecturas que ya estaban en camino
+      if (this.datos) anticipar(this.datos.estado, accion, extra || {});
       try { await api(accion, Object.assign({ clave: this.clave }, extra)); } catch (e) {}
       this.refrescar();
     },
     async refrescar() {
       clearTimeout(this.reloj);
       if (this.parado || !this.clave) return;
+      const turno = this.turno;
       try {
         const r = await api("panel", { clave: this.clave });
         if (this.parado) return;
+        if (turno !== this.turno) return;   // hubo una orden mientras tanto: esta lectura quedó vieja
         if (r && r.ok) {
           this.$emit("evento", r);
           if (JSON.stringify(r) !== JSON.stringify(this.datos)) this.datos = r;
