@@ -366,7 +366,7 @@ function demo(accion, d) {
     if (String(d.codigo || "").trim().toUpperCase() !== DEMO_CODIGO) return { ok: false, error: "codigo" };
     s.gente[d.pid] = s.gente[d.pid] || { r: {} };
     s.gente[d.pid].nombre = d.nombre;
-    return fin({ ok: true });
+    return fin({ ok: true, ronda: "demo" });
   }
   if (accion === "responder") {
     if (!sala) return { ok: false, error: "sala" };
@@ -547,7 +547,13 @@ const VistaParticipante = {
       let r = null;
       try { r = await api("unirse", { pid: this.pid, nombre: n, codigo: c }); } catch (e) { r = null; }
       this.enviando = false;
-      if (r && r.ok) { this.nombre = n; guardar("encuesta-nombre", n); return; }
+      if (r && r.ok) {
+        if (r.ronda != null) guardar("encuesta-ronda", String(r.ronda));
+        this.enviadas = {}; borrar("encuesta-enviadas");   // quien entra de nuevo arranca sin respuestas
+        this.nombre = n; guardar("encuesta-nombre", n);
+        this.prepararSeleccion();
+        return;
+      }
       this.errorEntrada = r && r.error === "codigo" ? "Código de sala incorrecto."
         : r && r.error === "sala" ? "La sala está cerrada."
         : "No se pudo conectar. Intenta de nuevo.";
@@ -571,6 +577,7 @@ const VistaParticipante = {
         this.mensaje = null;
       } else if (r && r.error === "registro") {
         this.mensaje = null; this.nombre = ""; borrar("encuesta-nombre");
+        this.enviadas = {}; borrar("encuesta-enviadas");
       } else if (r && (r.error === "cerrada" || r.error === "cambio" || r.error === "sala")) {
         this.mensaje = { tipo: "mal", texto: "La votación de esta pregunta ya cerró." };
         this.ciclo();
