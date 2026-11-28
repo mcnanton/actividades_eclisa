@@ -59,6 +59,8 @@
   textarea { min-height: 7rem; resize: vertical; display: block; margin-bottom: 1.2rem; }
   .entrada input + .nota { margin: .5rem 0 1.2rem; }
   textarea + .nota { margin: -.7rem 0 1.2rem; }
+  .otra { margin-bottom: 1.2rem; }
+  .otras-titulo { margin: 1.4rem 0 .6rem; }
   .opciones { display: grid; gap: .5rem; margin-bottom: 1.2rem; }
   .opcion {
     text-align: left; padding: .75rem .9rem; background: var(--fondo);
@@ -286,25 +288,38 @@ function cruceDe(datos, qa, qb) {
 }
 /* --- nube de palabras: cuenta en cuántas respuestas aparece cada término --- */
 const PALABRAS_VACIAS = new Set(("a al algo ante bajo cada como con contra cual cuando de del desde donde el ella ellas ellos en entre era es esa ese eso esta este esto estan están fue ha han hay hasta la las le les lo los mas más me mi mis muy ni no nos o otra otro para pero por porque que qué quien quién quienes quiénes se sea ser si sí sin sobre son su sus también tambien te tiene tienen todo todos tu tus un una uno unos unas y ya yo e u").split(" "));
+/* Quita tildes y diéresis para comparar ("ciudadania" = "ciudadanía"). Conserva la ñ. */
+function sinTildes(t) {
+  return t.normalize("NFD").replace(/[̀́̂̈]/g, "").normalize("NFC");
+}
+const VACIAS_SIN_TILDE = new Set(Array.from(PALABRAS_VACIAS, sinTildes));
+function esVacia(w) { return VACIAS_SIN_TILDE.has(sinTildes(w)); }
 function nubeDe(valores, max) {
-  const cuenta = {};
+  const cuenta = {};      // clave sin tildes -> en cuántas respuestas aparece
+  const formas = {};      // clave sin tildes -> cuántas veces se escribió de cada manera
   valores.forEach(v => {
     const vistas = {};
     // Cada tramo entre comas es un término. Hasta 4 palabras se cuenta como frase
     // entera ("sector privado"); si es más largo, se cuenta palabra por palabra.
     String(v).toLowerCase().split(/[,;\n]+/).forEach(tramo => {
       let palabras = tramo.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      while (palabras.length && PALABRAS_VACIAS.has(palabras[0])) palabras.shift();
-      while (palabras.length && PALABRAS_VACIAS.has(palabras[palabras.length - 1])) palabras.pop();
-      const terminos = palabras.length <= 4 ? [palabras.join(" ")] : palabras.filter(w => !PALABRAS_VACIAS.has(w));
+      while (palabras.length && esVacia(palabras[0])) palabras.shift();
+      while (palabras.length && esVacia(palabras[palabras.length - 1])) palabras.pop();
+      const terminos = palabras.length <= 4 ? [palabras.join(" ")] : palabras.filter(w => !esVacia(w));
       terminos.forEach(w => {
-        if (w.length < 2 || vistas[w]) return;
-        vistas[w] = true;
-        cuenta[w] = (cuenta[w] || 0) + 1;
+        const clave = sinTildes(w);
+        if (clave.length < 2 || vistas[clave]) return;
+        vistas[clave] = true;
+        cuenta[clave] = (cuenta[clave] || 0) + 1;
+        formas[clave] = formas[clave] || {};
+        formas[clave][w] = (formas[clave][w] || 0) + 1;
       });
     });
   });
-  const lista = Object.keys(cuenta).map(w => ({ palabra: w, n: cuenta[w] }))
+  // Se muestra la forma más escrita; si empatan, la que lleva tilde.
+  const mejorForma = clave => Object.keys(formas[clave]).sort((a, b) =>
+    formas[clave][b] - formas[clave][a] || (b !== clave) - (a !== clave) || a.localeCompare(b, "es"))[0];
+  const lista = Object.keys(cuenta).map(c => ({ palabra: mejorForma(c), n: cuenta[c] }))
     .sort((a, b) => b.n - a.n || a.palabra.localeCompare(b.palabra, "es"))
     .slice(0, max || 60);
   if (!lista.length) return [];
@@ -315,6 +330,25 @@ function nubeDe(valores, max) {
     if (i % 2) orden.push(p); else orden.unshift(p);   // las más repetidas quedan al centro
   });
   return orden;
+}
+/* --- opción múltiple con respuesta escrita a mano --- */
+/* Une lo elegido como lo guarda la hoja: opciones de la lista y, al final, el texto libre. */
+function unirMultiple(q, r) {
+  if (!Array.isArray(r) || !r.length) return null;
+  const dadas = r.map(String);
+  const elegidas = q.opciones.filter(o => dadas.indexOf(o) >= 0);
+  const libres = dadas.filter(x => q.opciones.indexOf(x) < 0);
+  if (libres.length > 1) return null;
+  const libre = libres.length ? libres[0].replace(/[;\r\n]+/g, ",").trim().slice(0, 80) : "";
+  const todo = libre ? elegidas.concat([libre]) : elegidas;
+  return todo.length ? todo.join("; ") : null;
+}
+/* Respuestas escritas a mano en una pregunta de opción múltiple. */
+function otrasDe(q, valores) {
+  const lista = [];
+  if (q.tipo !== "multiple") return lista;
+  valores.forEach(v => String(v).split("; ").forEach(p => { if (p && q.opciones.indexOf(p) < 0) lista.push(p); }));
+  return lista;
 }
 /* Dos preguntas con las mismas opciones: "soy de" y "acepto contacto de". */
 function parDirectorio(preguntas) {
@@ -373,8 +407,9 @@ function demo(accion, d) {
     if (!q || q.id !== d.pregunta) return { ok: false, error: "cambio" };
     if (!s.estado.abierta) return { ok: false, error: "cerrada" };
     if (!s.gente[d.pid]) return { ok: false, error: "registro" };
-    s.gente[d.pid].r[q.id] = Array.isArray(d.respuesta)
-      ? q.opciones.filter(o => d.respuesta.indexOf(o) >= 0).join("; ") : d.respuesta;
+    const valor = Array.isArray(d.respuesta) ? unirMultiple(q, d.respuesta) : d.respuesta;
+    if (valor == null) return { ok: false, error: "invalida" };
+    s.gente[d.pid].r[q.id] = valor;
     return fin({ ok: true });
   }
   if (d.clave !== "demo") return { ok: false, error: "clave" };
@@ -474,6 +509,7 @@ const VistaParticipante = {
       pregunta: null,
       abierta: false,
       seleccion: null,
+      otra: "",              // respuesta escrita a mano en preguntas de opción múltiple
       mensaje: null,
       enviando: false,
       imagenRota: false
@@ -509,10 +545,15 @@ const VistaParticipante = {
     siNo,
     prepararSeleccion() {
       this.mensaje = null;
+      this.otra = "";
       const q = this.pregunta;
       if (!q) { this.seleccion = null; return; }
       const previa = this.enviadas[q.id];
-      if (q.tipo === "multiple") this.seleccion = Array.isArray(previa) ? previa.slice() : [];
+      if (q.tipo === "multiple") {
+        const antes = Array.isArray(previa) ? previa : [];
+        this.seleccion = antes.filter(x => q.opciones.indexOf(x) >= 0);
+        this.otra = antes.find(x => q.opciones.indexOf(x) < 0) || "";
+      }
       else if (esAbierta(q)) this.seleccion = previa == null ? "" : String(previa);
       else this.seleccion = previa == null ? null : previa;
     },
@@ -559,7 +600,9 @@ const VistaParticipante = {
         : "No se pudo conectar. Intenta de nuevo.";
     },
     async enviar() {
-      const q = this.pregunta, s = this.seleccion;
+      const q = this.pregunta;
+      const libre = this.otra.trim();
+      const s = q.tipo === "multiple" && libre ? (this.seleccion || []).concat([libre]) : this.seleccion;
       const vacio = s == null || (Array.isArray(s) && !s.length) || (typeof s === "string" && !s.trim());
       if (vacio) { this.mensaje = { tipo: "mal", texto: "Elige o escribe una respuesta." }; return; }
       const valor = typeof s === "string" ? s.trim() : (Array.isArray(s) ? s.slice() : s);
@@ -655,9 +698,15 @@ const VistaParticipante = {
             <div class="extremos nota"><span>{{ pregunta.opciones[0] }}</span><span>{{ pregunta.opciones[1] }}</span></div>
           </template>
 
-          <div v-else class="opciones" :class="{ muchas: pregunta.opciones.length > 5 }">
-            <button v-for="o in pregunta.opciones" :key="o" type="button" class="opcion" :class="{ multi: pregunta.tipo === 'multiple' }" :disabled="!abierta" :aria-pressed="siNo(marcada(o))" @click="elegir(o)">{{ o }}</button>
-          </div>
+          <template v-else>
+            <div class="opciones" :class="{ muchas: pregunta.opciones.length > 5 }">
+              <button v-for="o in pregunta.opciones" :key="o" type="button" class="opcion" :class="{ multi: pregunta.tipo === 'multiple' }" :disabled="!abierta" :aria-pressed="siNo(marcada(o))" @click="elegir(o)">{{ o }}</button>
+            </div>
+            <div v-if="pregunta.tipo === 'multiple'" class="otra">
+              <label for="otra">Otra respuesta (opcional)</label>
+              <input id="otra" type="text" maxlength="80" autocomplete="off" :disabled="!abierta" v-model="otra" @keydown.enter.prevent="enviar">
+            </div>
+          </template>
 
           <button class="btn" type="button" data-enviar :disabled="!abierta || enviando" @click="enviar">{{ yaEnviada ? 'Actualizar respuesta' : 'Enviar respuesta' }}</button>
           <p class="estado" :class="estado.tipo" role="status">{{ estado.texto }}</p>
@@ -699,6 +748,7 @@ const VistaPantalla = {
     respuestas() { return this.activa ? respuestasDe(this.datos, this.activa) : []; },
     barras() { return this.activa && !esAbierta(this.activa) ? barrasDe(this.datos, this.activa) : []; },
     nube() { return this.activa && this.activa.tipo === "nube" ? nubeDe(this.respuestas) : []; },
+    otras() { return this.activa ? otrasDe(this.activa, this.respuestas) : []; },
     promedio() { return this.activa ? promedioDe(this.datos, this.activa) : null; },
     aptas() { return this.datos.preguntas.filter(p => !esAbierta(p)); },
     tabla() {
@@ -847,6 +897,10 @@ const VistaPantalla = {
                 </div>
               </div>
               <p v-if="promedio !== null" class="promedio">Promedio: <b>{{ promedio }}</b></p>
+              <template v-if="otras.length">
+                <p class="conteo otras-titulo">Otras respuestas ({{ otras.length }})</p>
+                <div class="textos"><div v-for="(v, i) in otras" :key="i">{{ v }}</div></div>
+              </template>
             </template>
           </template>
         </template>
