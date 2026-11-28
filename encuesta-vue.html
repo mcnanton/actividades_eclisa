@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encuesta en vivo</title>
+<style>
+  /* Los seis valores de arriba los reemplaza la pestaña Config de la hoja. */
+  :root {
+    --principal: #1f4fd8;
+    --acento: #ffd400;
+    --secundario: #19b0e0;
+    --fondo: #ffffff;
+    --texto: #1a1a1a;
+    --radio: 0px;
+    --fuente: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --sobre-principal: #ffffff;
+    --sobre-acento: #111111;
+    --gris: color-mix(in srgb, var(--texto) 70%, var(--fondo));
+    --linea: color-mix(in srgb, var(--texto) 25%, var(--fondo));
+    --pista: color-mix(in srgb, var(--texto) 12%, var(--fondo));
+    --error: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--fondo); color: var(--texto);
+    font-family: var(--fuente); font-size: 16px; line-height: 1.5; min-height: 100vh;
+  }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border-radius: var(--radio); }
+  button:disabled { cursor: not-allowed; opacity: .5; }
+  :focus-visible { outline: 3px solid var(--secundario); outline-offset: 2px; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.2; margin: 0; font-weight: 700; }
+  .marca { letter-spacing: .12em; font-size: 1.15rem; }
+  .nota { color: var(--gris); font-size: .85rem; }
+  .sello { display: block; max-width: 9.5rem; max-height: 9.5rem; margin: 0 0 1.5rem; }
+  .aviso {
+    background: var(--acento); color: var(--sobre-acento);
+    padding: .5rem 1rem; font-size: .85rem;
+    display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center;
+  }
+  .btn { border: 2px solid var(--principal); padding: .75rem 1.5rem; font-weight: 700; background: var(--principal); color: var(--sobre-principal); }
+  .btn.sec { background: var(--fondo); color: var(--texto); border-color: var(--texto); }
+  .btn.chico { padding: .35rem .8rem; font-size: .85rem; }
+  .aviso .btn { background: var(--sobre-acento); color: var(--acento); border-color: var(--sobre-acento); }
+  .aviso .btn.sec { background: transparent; color: var(--sobre-acento); }
+  .sin-vue { max-width: 30rem; margin: 15vh auto; padding: 1rem; }
+
+  /* Participante */
+  .movil { max-width: 34rem; margin: 0 auto; padding: 1.25rem 1.1rem 3rem; }
+  .movil header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: .8rem; margin-bottom: 1.75rem; border-bottom: 1px solid var(--linea); }
+  .tarjeta h1 { font-size: 1.35rem; margin-bottom: 1.2rem; }
+  .tarjeta h1 + .nota { margin: -.8rem 0 1.2rem; }
+  label { display: block; font-weight: 700; margin-bottom: .4rem; }
+  input[type=text], input[type=password], textarea, select {
+    width: 100%; padding: .7rem .8rem; border: 2px solid var(--texto); border-radius: var(--radio); background: var(--fondo);
+  }
+  textarea { min-height: 7rem; resize: vertical; display: block; margin-bottom: 1.2rem; }
+  .entrada input + .nota { margin: .5rem 0 1.2rem; }
+  textarea + .nota { margin: -.7rem 0 1.2rem; }
+  .opciones { display: grid; gap: .5rem; margin-bottom: 1.2rem; }
+  .opcion {
+    text-align: left; padding: .75rem .9rem; background: var(--fondo);
+    border: 2px solid var(--texto); display: flex; gap: .7rem; align-items: center;
+  }
+  .opcion::before { content: ""; flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid currentColor; background: var(--fondo); }
+  .opcion.multi::before { border-radius: 0; }
+  .opcion[aria-pressed=true] { background: var(--acento); color: var(--sobre-acento); border-color: var(--sobre-acento); }
+  .opcion[aria-pressed=true]::before { background: currentColor; }
+  .escala { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; }
+  .escala .opcion { justify-content: center; font-size: 1.3rem; font-weight: 700; padding: .8rem 0; }
+  .escala .opcion::before { display: none; }
+  .extremos { display: flex; justify-content: space-between; gap: 1rem; margin: .4rem 0 1.2rem; }
+  .estado { margin: .9rem 0 0; min-height: 1.4rem; font-weight: 700; font-size: .9rem; }
+  .estado.mal { color: var(--error); }
+  .espera { padding: 1.5rem 0; }
+  .espera h1 { font-size: 1.35rem; margin-bottom: .5rem; }
+  .pulso { display: inline-block; width: .7rem; height: .7rem; background: var(--secundario); margin-right: .6rem; animation: pulso 1.4s steps(2, jump-none) infinite; }
+  @keyframes pulso { 50% { background: var(--acento); } }
+  @media (prefers-reduced-motion: reduce) { .pulso { animation: none; } .barra i { transition: none; } }
+
+  /* Pantalla del presentador */
+  .pantalla { display: grid; grid-template-columns: 19rem 1fr; min-height: 100vh; }
+  .pantalla > *, .lateral > *, .unirse > * { min-width: 0; }
+  .lateral { background: var(--principal); color: var(--sobre-principal); padding: 1.4rem 1.25rem; display: flex; flex-direction: column; gap: 1.1rem; }
+  .lateral .marca { font-size: 1.5rem; }
+  .lateral .nota { color: color-mix(in srgb, var(--sobre-principal) 78%, var(--principal)); margin: 0; }
+  .unirse { background: var(--fondo); color: var(--texto); padding: .9rem; border-radius: var(--radio); }
+  .unirse .nota { color: var(--gris); }
+  .unirse .url { font-weight: 700; word-break: break-all; font-size: .9rem; }
+  .qr { display: flex; margin-top: .7rem; }
+  .qr:empty { display: none; }
+  .qr img, .qr canvas { max-width: 100%; height: auto; }
+  .lista { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
+  .lista button { width: 100%; text-align: left; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, var(--sobre-principal) 45%, var(--principal)); padding: .55rem .7rem; font-size: .85rem; }
+  .lista button b { margin-right: .5rem; }
+  .lista button[aria-current=true] { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+  .principal { padding: 1.75rem 2.5rem 3rem; min-width: 0; }
+  .barra-sup { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: 1.4rem; }
+  .barra-sup .hueco { flex: 1; }
+  .pestana { background: transparent; border: 0; border-radius: 0; padding: .3rem 0; margin-right: 1.4rem; color: var(--gris); border-bottom: 4px solid transparent; }
+  .pestana[aria-selected=true] { color: var(--texto); font-weight: 700; border-color: var(--acento); }
+  .principal h1 { font-size: clamp(1.5rem, 2.8vw, 2.6rem); margin-bottom: .7rem; max-width: 26ch; }
+  .principal .sello { max-width: 12rem; max-height: 12rem; }
+  .conteo { color: var(--gris); margin: 0 0 1.2rem; }
+  .conteo b { color: var(--texto); }
+  .cerrada { color: var(--error); font-weight: 700; margin-left: .8rem; }
+  .barras { display: grid; gap: .55rem; max-width: 60rem; }
+  .barra .rotulo { display: flex; justify-content: space-between; gap: 1rem; font-size: clamp(.95rem, 1.35vw, 1.2rem); font-weight: 700; margin-bottom: .3rem; }
+  .barra .rotulo span:last-child { font-weight: 400; white-space: nowrap; }
+  .barra .pista { background: var(--pista); height: 1.1rem; border-radius: var(--radio); overflow: hidden; }
+  .barra i { display: block; height: 100%; background: var(--principal); transition: width .5s ease; }
+  .barra:nth-child(3n+2) i { background: var(--secundario); }
+  .barra:nth-child(3n) i { background: var(--acento); }
+  .textos { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .7rem; }
+  .textos div { border: 2px solid var(--texto); border-radius: var(--radio); padding: .7rem .9rem; overflow-wrap: anywhere; }
+  .nube { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .2em 1.1em; max-width: 62rem; padding: 1rem 0; line-height: 1.1; font-size: clamp(.9rem, 1.7vw, 1.4rem); font-weight: 700; }
+  .nube span { overflow-wrap: anywhere; }
+  .nube span:nth-child(3n+2) { color: var(--secundario); }
+  .nube span:nth-child(3n) { color: var(--principal); }
+  .promedio { font-size: 1.1rem; margin-top: 1.2rem; }
+  .cruce-sel { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; max-width: 50rem; margin-bottom: 1.5rem; }
+  .tabla-caja { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid var(--linea); padding: .5rem .75rem; text-align: right; }
+  th { font-weight: 700; text-align: left; }
+  thead th { text-align: right; background: var(--principal); color: var(--sobre-principal); border-color: var(--principal); }
+  thead th:first-child { text-align: left; }
+  td.total, th.total { font-weight: 700; }
+  tbody tr:last-child > * { border-top: 2px solid var(--texto); }
+  .directorio { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.5rem 2rem; align-items: start; }
+  .directorio section { border-top: 2px solid var(--texto); padding-top: .7rem; }
+  .directorio h2 { font-size: 1rem; margin-bottom: .6rem; }
+  .directorio h3 { font-size: .85rem; font-weight: 400; color: var(--gris); margin: .7rem 0 .2rem; }
+  .directorio ul { list-style: none; margin: 0; padding: 0; }
+  .directorio li { padding: .1rem 0; overflow-wrap: anywhere; }
+  .directorio p { margin: 0; }
+  .acceso { max-width: 24rem; margin: 12vh auto 0; padding: 1rem; }
+  .acceso input + .nota { margin: .5rem 0 1.2rem; }
+  @media (min-width: 760px) {
+    .movil { max-width: 46rem; padding: 2.5rem 1.5rem 4rem; }
+    .movil .tarjeta h1, .espera h1 { font-size: 1.7rem; }
+    .movil .opciones.muchas { grid-template-columns: 1fr 1fr; }
+    .movil .tarjeta.entrada { max-width: 26rem; }
+  }
+  @media (max-width: 800px) {
+    .pantalla { grid-template-columns: minmax(0, 1fr); }
+    .lateral { padding: 1rem; gap: .8rem; }
+    .unirse { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .8rem; }
+    .unirse .nota, .unirse .url { grid-column: 1; }
+    .qr { grid-column: 2; grid-row: 1 / span 2; margin: 0; width: 84px; }
+    .lista { grid-auto-flow: column; grid-auto-columns: minmax(11rem, 70%); overflow-x: auto; padding-bottom: .3rem; }
+    .lista button { height: 100%; }
+    .principal { padding: 1.25rem 1rem 3rem; }
+    .barra-sup { margin-bottom: 1.2rem; }
+    .barra-sup .hueco { display: none; }
+    .barra-sup [role=tablist] { width: 100%; }
+    .cruce-sel { grid-template-columns: 1fr; }
+    th, td { padding: .4rem .5rem; font-size: .8rem; }
+  }
+</style>
+</head>
+<body>
+<div id="app"><p class="sin-vue">Cargando…</p></div>
+
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script>
+/* =====================================================================
+   A QUÉ HOJA SE CONECTA
+   Cada evento tiene su propia hoja de Google. La página elige la hoja por
+   el parámetro "e" de la dirección, que es el ID de la implementación de
+   Apps Script (lo que está entre /s/ y /exec en su URL):
+
+       https://tu-sitio/encuesta-vue.html?e=AKfycb...
+
+   Así la misma página publicada sirve para todos los eventos. Si preferís
+   dejar una hoja fija, pegá su URL completa en API_POR_DEFECTO.
+   Sin ninguna de las dos, la página arranca en modo demostración.
+   ===================================================================== */
+const API_POR_DEFECTO = "";
+
+/* LOGICA:INICIO — funciones sin Vue: conexión, tema y cálculos */
+
+function urlApi(busqueda, porDefecto) {
+  const m = /[?&]e=([A-Za-z0-9_-]{20,200})(&|$)/.exec(busqueda || "");
+  return m ? "https://script.google.com/macros/s/" + m[1] + "/exec" : (porDefecto || "");
+}
+
+/* --- almacenamiento local con respaldo en memoria --- */
+const memoria = {};
+function leer(k) { try { const v = localStorage.getItem(k); return v == null ? (memoria[k] || null) : v; } catch (e) { return memoria[k] || null; } }
+function guardar(k, v) { memoria[k] = v; try { localStorage.setItem(k, v); } catch (e) {} }
+function borrar(k) { delete memoria[k]; try { localStorage.removeItem(k); } catch (e) {} }
+function leerJSON(k, defecto) { try { return JSON.parse(leer(k)) || defecto; } catch (e) { return defecto; } }
+
+/* --- tema: valida lo que llega de la hoja antes de usarlo --- */
+function temaSeguro(t) {
+  t = t || {};
+  const hex = (v, d) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || "").trim()) ? String(v).trim() : d;
+  const fuente = String(t.fuente || "").trim();
+  const img = String(t.imagen || "").trim();
+  const externa = /^https:\/\/[^\s"'<>]+$/.test(img);
+  const local = /^\w[\w\-./]*\.(png|jpe?g|svg|webp|gif)$/i.test(img) && img.indexOf("..") < 0;
+  return {
+    principal: hex(t.principal, "#1f4fd8"),
+    acento: hex(t.acento, "#ffd400"),
+    secundario: hex(t.secundario, "#19b0e0"),
+    fondo: hex(t.fondo, "#ffffff"),
+    texto: hex(t.texto, "#1a1a1a"),
+    fuente: /^[A-Za-z0-9 ]{1,40}$/.test(fuente) ? fuente : "",
+    imagen: externa || local ? img : "",
+    radio: Math.max(0, Math.min(24, Number(t.radio) || 0))
+  };
+}
+/* Color de letra legible (claro u oscuro) sobre un fondo dado. */
+function sobre(hex) {
+  let h = hex.slice(1);
+  if (h.length === 3) h = h.split("").map(c => c + c).join("");
+  const canal = i => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  const luz = 0.2126 * canal(0) + 0.7152 * canal(2) + 0.0722 * canal(4);
+  return luz > 0.36 ? "#111111" : "#ffffff";
+}
+function variablesTema(t) {
+  return {
+    "--principal": t.principal, "--acento": t.acento, "--secundario": t.secundario,
+    "--fondo": t.fondo, "--texto": t.texto, "--radio": t.radio + "px",
+    "--sobre-principal": sobre(t.principal), "--sobre-acento": sobre(t.acento),
+    "--fuente": (t.fuente ? '"' + t.fuente + '", ' : "") + 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+  };
+}
+
+/* --- cálculos sobre la tabla de respuestas --- */
+function columna(datos, id) { return datos.columnas.indexOf(id); }
+function vacia(v) { return v === "" || v == null; }
+function partes(q, v) { return q.tipo === "multiple" ? String(v).split("; ") : [String(v)]; }
+function categorias(q) { return q.tipo === "escala" ? ["1", "2", "3", "4", "5"] : q.opciones.map(String); }
+function respuestasDe(datos, q) {
+  const c = columna(datos, q.id);
+  return c < 0 ? [] : datos.filas.map(f => f[c]).filter(v => !vacia(v));
+}
+function barrasDe(datos, q) {
+  const vals = respuestasDe(datos, q);
+  const cuenta = {};
+  categorias(q).forEach(c => { cuenta[c] = 0; });
+  vals.forEach(v => partes(q, v).forEach(p => { if (p in cuenta) cuenta[p]++; }));
+  const n = vals.length || 1;
+  return categorias(q).map((c, i) => {
+    const extremo = q.tipo === "escala" && (i === 0 || i === 4) ? q.opciones[i ? 1 : 0] : "";
+    return { rotulo: extremo ? c + " · " + extremo : c, n: cuenta[c], pct: Math.round(100 * cuenta[c] / n) };
+  });
+}
+function promedioDe(datos, q) {
+  const vals = respuestasDe(datos, q);
+  if (q.tipo !== "escala" || !vals.length) return null;
+  return (vals.reduce((a, v) => a + Number(v), 0) / vals.length).toFixed(1).replace(".", ",");
+}
+function cruceDe(datos, qa, qb) {
+  const ca = columna(datos, qa.id), cb = columna(datos, qb.id);
+  const fa = categorias(qa), fb = categorias(qb);
+  const m = fa.map(() => fb.map(() => 0));
+  let ambos = 0;
+  if (ca >= 0 && cb >= 0) datos.filas.forEach(f => {
+    if (vacia(f[ca]) || vacia(f[cb])) return;
+    ambos++;
+    partes(qa, f[ca]).forEach(x => partes(qb, f[cb]).forEach(y => {
+      const i = fa.indexOf(x), j = fb.indexOf(y);
+      if (i >= 0 && j >= 0) m[i][j]++;
+    }));
+  });
+  const sumaFila = m.map(r => r.reduce((a, b) => a + b, 0));
+  const sumaCol = fb.map((_, j) => m.reduce((a, r) => a + r[j], 0));
+  return {
+    cols: fb, filas: fa.map((c, i) => ({ rotulo: c, celdas: m[i], total: sumaFila[i] })),
+    sumaCol, total: sumaFila.reduce((a, b) => a + b, 0), ambos,
+    multiple: qa.tipo === "multiple" || qb.tipo === "multiple"
+  };
+}
+/* --- nube de palabras: cuenta en cuántas respuestas aparece cada palabra --- */
+const PALABRAS_VACIAS = new Set(("a al algo ante bajo cada como con contra cual cuando de del desde donde el ella ellas ellos en entre era es esa ese eso esta este esto estan están fue ha han hay hasta la las le les lo los mas más me mi mis muy ni no nos o otra otro para pero por porque que qué quien quién quienes quiénes se sea ser si sí sin sobre son su sus también tambien te tiene tienen todo todos tu tus un una uno unos unas y ya yo e u").split(" "));
+function nubeDe(valores, max) {
+  const cuenta = {};
+  valores.forEach(v => {
+    const vistas = {};
+    String(v).toLowerCase().split(/[^\p{L}\p{N}]+/u).forEach(w => {
+      if (w.length < 2 || PALABRAS_VACIAS.has(w) || vistas[w]) return;
+      vistas[w] = true;
+      cuenta[w] = (cuenta[w] || 0) + 1;
+    });
+  });
+  const lista = Object.keys(cuenta).map(w => ({ palabra: w, n: cuenta[w] }))
+    .sort((a, b) => b.n - a.n || a.palabra.localeCompare(b.palabra, "es"))
+    .slice(0, max || 60);
+  if (!lista.length) return [];
+  const tope = lista[0].n, piso = lista[lista.length - 1].n;
+  const orden = [];
+  lista.forEach((p, i) => {
+    p.tam = tope === piso ? 2.2 : 1 + 3.5 * (p.n - piso) / (tope - piso);
+    if (i % 2) orden.push(p); else orden.unshift(p);   // las más repetidas quedan al centro
+  });
+  return orden;
+}
+/* Dos preguntas con las mismas opciones: "soy de" y "acepto contacto de". */
+function parDirectorio(preguntas) {
+  const qs = preguntas.filter(p => (p.tipo === "multiple" || p.tipo === "opcion") && p.opciones.length);
+  for (let i = 0; i < qs.length; i++) for (let j = i + 1; j < qs.length; j++) {
+    if (JSON.stringify(qs[i].opciones) === JSON.stringify(qs[j].opciones)) return [qs[i], qs[j]];
+  }
+  return null;
+}
+function directorioDe(datos) {
+  const par = parDirectorio(datos.preguntas);
+  if (!par) return null;
+  const nombres = (q, cat) => {
+    const c = columna(datos, q.id);
+    return c < 0 ? [] : datos.filas
+      .filter(f => !vacia(f[c]) && partes(q, f[c]).indexOf(cat) >= 0)
+      .map(f => String(f[1] || "Sin nombre"))
+      .sort((x, y) => x.localeCompare(y, "es"));
+  };
+  return categorias(par[0]).map(cat => ({ cat, pertenecen: nombres(par[0], cat), aceptan: nombres(par[1], cat) }));
+}
+
+/* --- modo demostración: imita a la hoja dentro del navegador --- */
+const DEMO_EVENTO = {
+  titulo: "eclisa", subtitulo: "encuentro de clima y salud",
+  tema: { principal: "#213f85", acento: "#fbdc00", secundario: "#19b0e0", fondo: "#ffffff", texto: "#213f85", fuente: "Space Mono", imagen: "eclisa.png", radio: 0 }
+};
+const DEMO_CATEGORIAS = ["Investigación en salud", "Gestión en el sector público de salud",
+  "Gestión en el sector privado de salud", "Trabajo asistencial en salud o medicina",
+  "Investigación en clima", "Trabajo operativo en clima", "Gestión pública en clima", "Otros"];
+const DEMO_PREGUNTAS = [
+  { id: "A", texto: "¿Quiénes somos hoy? Marca todas las categorías que te describen", tipo: "multiple", opciones: DEMO_CATEGORIAS },
+  { id: "B", texto: "Estoy abierta/o a que me contacten personas de…", tipo: "multiple", opciones: DEMO_CATEGORIAS },
+  { id: "C", texto: "De este evento busco llevarme…", tipo: "multiple", opciones: ["Contactos", "Oportunidades de financiación", "Oportunidades de colaboración", "Conocimiento temático", "Dar a conocer mi proyecto"] },
+  { id: "D", texto: "¿Quién falta? ¿Quién no está presente hoy?", tipo: "nube", opciones: [] }
+];
+function demo(accion, d) {
+  const s = leerJSON("encuesta-demo", {});
+  s.estado = s.estado || { activa: "", abierta: false };
+  s.gente = s.gente || {};
+  const fin = r => { guardar("encuesta-demo", JSON.stringify(s)); return r; };
+  const q = DEMO_PREGUNTAS.find(p => p.id === s.estado.activa) || null;
+  const base = { ok: true, titulo: DEMO_EVENTO.titulo, subtitulo: DEMO_EVENTO.subtitulo, tema: DEMO_EVENTO.tema };
+  if (accion === "estado") return Object.assign(base, { pregunta: q, abierta: !!(q && s.estado.abierta) });
+  if (accion === "unirse") {
+    s.gente[d.pid] = s.gente[d.pid] || { r: {} };
+    s.gente[d.pid].nombre = d.nombre;
+    return fin({ ok: true });
+  }
+  if (accion === "responder") {
+    if (!q || q.id !== d.pregunta) return { ok: false, error: "cambio" };
+    if (!s.estado.abierta) return { ok: false, error: "cerrada" };
+    s.gente[d.pid] = s.gente[d.pid] || { nombre: d.nombre, r: {} };
+    s.gente[d.pid].r[q.id] = Array.isArray(d.respuesta)
+      ? q.opciones.filter(o => d.respuesta.indexOf(o) >= 0).join("; ") : d.respuesta;
+    return fin({ ok: true });
+  }
+  if (d.clave !== "demo") return { ok: false, error: "clave" };
+  if (accion === "panel") {
+    const columnas = ["participante", "nombre", "actualizado"].concat(DEMO_PREGUNTAS.map(p => p.id));
+    const filas = Object.keys(s.gente).map(pid =>
+      [pid, s.gente[pid].nombre, ""].concat(DEMO_PREGUNTAS.map(p => s.gente[pid].r[p.id] == null ? "" : s.gente[pid].r[p.id])));
+    return Object.assign(base, { estado: s.estado, preguntas: DEMO_PREGUNTAS, columnas, filas });
+  }
+  if (accion === "activar") { s.estado = { activa: d.pregunta, abierta: true }; return fin({ ok: true }); }
+  if (accion === "abrir") { s.estado.abierta = true; return fin({ ok: true }); }
+  if (accion === "cerrar") { s.estado.abierta = false; return fin({ ok: true }); }
+  if (accion === "detener") { s.estado = { activa: "", abierta: false }; return fin({ ok: true }); }
+  return { ok: false, error: "accion" };
+}
+
+/* --- una sola puerta de entrada al servidor --- */
+function crearApi(url) {
+  return async function api(accion, datos) {
+    if (!url) return demo(accion, datos || {});
+    if (accion === "estado") {
+      const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+      return r.json();
+    }
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ accion }, datos))
+    });
+    return r.json();
+  };
+}
+/* LOGICA:FIN */
+
+const API_URL = urlApi(location.search, API_POR_DEFECTO);
+const DEMO = !API_URL;
+const api = crearApi(API_URL);
+const siNo = b => (b ? "true" : "false");
+const esAbierta = q => q.tipo === "texto" || q.tipo === "nube";
+
+function idNuevo() {
+  const a = new Uint8Array(12);
+  crypto.getRandomValues(a);
+  return Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
+}
+function aplicarTema(tema) {
+  const vars = variablesTema(tema);
+  for (const k in vars) document.documentElement.style.setProperty(k, vars[k]);
+  let enlace = document.getElementById("fuente-evento");
+  if (!tema.fuente) { if (enlace) enlace.remove(); return; }
+  if (!enlace) {
+    enlace = document.createElement("link");
+    enlace.id = "fuente-evento"; enlace.rel = "stylesheet";
+    document.head.append(enlace);
+  }
+  const href = "https://fonts.googleapis.com/css2?family=" + tema.fuente.replace(/ /g, "+") + ":wght@400;700&display=swap";
+  if (enlace.getAttribute("href") !== href) enlace.setAttribute("href", href);
+}
+
+/* =====================================================================
+   COMPONENTE: vista del participante
+   ===================================================================== */
+const VistaParticipante = {
+  props: ["titulo", "subtitulo", "imagen"],
+  emits: ["evento"],
+  data() {
+    let pid = leer("encuesta-pid");
+    if (!pid) { pid = idNuevo(); guardar("encuesta-pid", pid); }
+    return {
+      pid,
+      nombre: leer("encuesta-nombre") || "",
+      borrador: "",
+      errorEntrada: "",
+      enviadas: leerJSON("encuesta-enviadas", {}),
+      pregunta: null,
+      abierta: false,
+      seleccion: null,
+      mensaje: null,
+      enviando: false,
+      imagenRota: false
+    };
+  },
+  computed: {
+    yaEnviada() { return !!this.pregunta && this.enviadas[this.pregunta.id] != null; },
+    estado() {
+      if (this.mensaje) return this.mensaje;
+      if (!this.abierta) {
+        return { tipo: "", texto: this.yaEnviada ? "Votación cerrada. Tu respuesta quedó registrada." : "La votación está cerrada." };
+      }
+      if (this.yaEnviada) return { tipo: "bien", texto: "Respuesta registrada. Puedes cambiarla mientras siga abierta." };
+      return { tipo: "", texto: "" };
+    }
+  },
+  watch: {
+    "pregunta.id"() { this.prepararSeleccion(); },
+    abierta() { this.mensaje = null; }
+  },
+  created() { this.reloj = null; this.parado = false; },
+  mounted() {
+    this.alVolver = () => { if (!document.hidden) this.ciclo(); };
+    document.addEventListener("visibilitychange", this.alVolver);
+    this.ciclo();
+  },
+  beforeUnmount() {
+    this.parado = true;
+    clearTimeout(this.reloj);
+    document.removeEventListener("visibilitychange", this.alVolver);
+  },
+  methods: {
+    siNo,
+    prepararSeleccion() {
+      this.mensaje = null;
+      const q = this.pregunta;
+      if (!q) { this.seleccion = null; return; }
+      const previa = this.enviadas[q.id];
+      if (q.tipo === "multiple") this.seleccion = Array.isArray(previa) ? previa.slice() : [];
+      else if (esAbierta(q)) this.seleccion = previa == null ? "" : String(previa);
+      else this.seleccion = previa == null ? null : previa;
+    },
+    marcada(o) {
+      if (this.pregunta.tipo !== "multiple") return this.seleccion === o;
+      return Array.isArray(this.seleccion) && this.seleccion.indexOf(o) >= 0;
+    },
+    elegir(o) {
+      if (this.pregunta.tipo !== "multiple") { this.seleccion = o; return; }
+      if (!Array.isArray(this.seleccion)) this.seleccion = [];
+      const i = this.seleccion.indexOf(o);
+      if (i >= 0) this.seleccion.splice(i, 1); else this.seleccion.push(o);
+    },
+    async entrar() {
+      const n = this.borrador.trim();
+      if (!n || this.enviando) return;
+      this.enviando = true; this.errorEntrada = "";
+      try {
+        const r = await api("unirse", { pid: this.pid, nombre: n });
+        if (!r || !r.ok) throw new Error("rechazado");
+        this.nombre = n; guardar("encuesta-nombre", n);
+      } catch (e) {
+        this.errorEntrada = "No se pudo conectar. Intenta de nuevo.";
+      }
+      this.enviando = false;
+    },
+    async enviar() {
+      const q = this.pregunta, s = this.seleccion;
+      const vacio = s == null || (Array.isArray(s) && !s.length) || (typeof s === "string" && !s.trim());
+      if (vacio) { this.mensaje = { tipo: "mal", texto: "Elige o escribe una respuesta." }; return; }
+      const valor = typeof s === "string" ? s.trim() : (Array.isArray(s) ? s.slice() : s);
+      this.enviando = true; this.mensaje = { tipo: "", texto: "Enviando…" };
+      let r = null;
+      for (let intento = 0; intento < 2 && !(r && r.ok); intento++) {
+        try { r = await api("responder", { pid: this.pid, nombre: this.nombre, pregunta: q.id, respuesta: valor }); }
+        catch (e) { r = null; }
+        if (r && !r.ok && r.error !== "servidor") break;
+      }
+      this.enviando = false;
+      if (r && r.ok) {
+        this.enviadas[q.id] = valor;
+        guardar("encuesta-enviadas", JSON.stringify(this.enviadas));
+        this.mensaje = null;
+      } else if (r && (r.error === "cerrada" || r.error === "cambio")) {
+        this.mensaje = { tipo: "mal", texto: "La votación de esta pregunta ya cerró." };
+        this.ciclo();
+      } else {
+        this.mensaje = { tipo: "mal", texto: "No se pudo enviar. Intenta de nuevo." };
+      }
+    },
+    async ciclo() {
+      clearTimeout(this.reloj);
+      if (this.parado) return;
+      try {
+        const r = await api("estado");
+        if (this.parado) return;
+        if (r && r.ok) {
+          this.$emit("evento", r);
+          if (JSON.stringify(r.pregunta || null) !== JSON.stringify(this.pregunta)) this.pregunta = r.pregunta || null;
+          this.abierta = !!r.abierta;
+        }
+      } catch (e) { /* se reintenta en el próximo ciclo */ }
+      if (!document.hidden) this.reloj = setTimeout(() => this.ciclo(), 3500 + Math.random() * 1500);
+    }
+  },
+  template: `
+    <div class="movil">
+      <header>
+        <span class="marca">{{ titulo }}</span>
+        <span class="nota">{{ nombre }}</span>
+      </header>
+      <main>
+        <div v-if="!nombre" class="tarjeta entrada">
+          <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
+          <h1>Encuesta en vivo</h1>
+          <p v-if="subtitulo" class="nota">{{ subtitulo }}</p>
+          <label for="nombre">Nombre y apellido</label>
+          <input id="nombre" type="text" maxlength="60" autocomplete="name" v-model="borrador" @keydown.enter.prevent="entrar">
+          <p class="nota">Se usa para relacionar tus respuestas entre preguntas.</p>
+          <button class="btn" type="button" :disabled="enviando" @click="entrar">Entrar</button>
+          <p class="estado mal" role="status">{{ errorEntrada }}</p>
+        </div>
+
+        <div v-else-if="!pregunta" class="espera">
+          <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
+          <h1><span class="pulso"></span>Esperando la próxima pregunta</h1>
+          <p class="nota">Aparecerá aquí automáticamente.</p>
+        </div>
+
+        <div v-else class="tarjeta" :key="pregunta.id">
+          <h1>{{ pregunta.texto }}</h1>
+
+          <template v-if="pregunta.tipo === 'texto' || pregunta.tipo === 'nube'">
+            <textarea :maxlength="pregunta.tipo === 'nube' ? 200 : 500" :aria-label="pregunta.texto" :disabled="!abierta" v-model="seleccion"></textarea>
+            <p v-if="pregunta.tipo === 'nube'" class="nota">Respuesta corta: una o dos oraciones.</p>
+          </template>
+
+          <template v-else-if="pregunta.tipo === 'escala'">
+            <div class="escala">
+              <button v-for="n in 5" :key="n" type="button" class="opcion" :disabled="!abierta" :aria-pressed="siNo(seleccion === n)" @click="elegir(n)">{{ n }}</button>
+            </div>
+            <div class="extremos nota"><span>{{ pregunta.opciones[0] }}</span><span>{{ pregunta.opciones[1] }}</span></div>
+          </template>
+
+          <div v-else class="opciones" :class="{ muchas: pregunta.opciones.length > 5 }">
+            <button v-for="o in pregunta.opciones" :key="o" type="button" class="opcion" :class="{ multi: pregunta.tipo === 'multiple' }" :disabled="!abierta" :aria-pressed="siNo(marcada(o))" @click="elegir(o)">{{ o }}</button>
+          </div>
+
+          <button class="btn" type="button" data-enviar :disabled="!abierta || enviando" @click="enviar">{{ yaEnviada ? 'Actualizar respuesta' : 'Enviar respuesta' }}</button>
+          <p class="estado" :class="estado.tipo" role="status">{{ estado.texto }}</p>
+        </div>
+      </main>
+    </div>
+  `
+};
+
+/* =====================================================================
+   COMPONENTE: pantalla del presentador
+   ===================================================================== */
+const VistaPantalla = {
+  props: ["titulo", "subtitulo", "imagen"],
+  emits: ["evento"],
+  data() {
+    return {
+      clave: DEMO ? "demo" : (leerSesion("encuesta-clave") || ""),
+      claveBorrador: "",
+      error: "",
+      datos: null,
+      pestana: "vivo",
+      mostrar: true,
+      cruceA: "",
+      cruceB: "",
+      imagenRota: false,
+      url: location.origin + location.pathname + location.search
+    };
+  },
+  computed: {
+    urlCorta() { return this.url.replace(/^https?:\/\//, ""); },
+    activa() { return this.datos.preguntas.find(p => p.id === this.datos.estado.activa) || null; },
+    /* La pregunta que sigue a la activa; la primera si no hay ninguna activa. */
+    siguiente() {
+      const i = this.datos.preguntas.findIndex(p => p.id === this.datos.estado.activa);
+      return this.datos.preguntas[i + 1] || null;
+    },
+    respuestas() { return this.activa ? respuestasDe(this.datos, this.activa) : []; },
+    barras() { return this.activa && !esAbierta(this.activa) ? barrasDe(this.datos, this.activa) : []; },
+    nube() { return this.activa && this.activa.tipo === "nube" ? nubeDe(this.respuestas) : []; },
+    promedio() { return this.activa ? promedioDe(this.datos, this.activa) : null; },
+    aptas() { return this.datos.preguntas.filter(p => !esAbierta(p)); },
+    tabla() {
+      const qa = this.aptas.find(p => p.id === this.cruceA), qb = this.aptas.find(p => p.id === this.cruceB);
+      return qa && qb ? Object.assign({ a: qa.id, b: qb.id }, cruceDe(this.datos, qa, qb)) : null;
+    },
+    directorio() { return directorioDe(this.datos); },
+    pestanas() {
+      const lista = [{ id: "vivo", texto: "En vivo" }, { id: "cruce", texto: "Cruce" }];
+      if (this.directorio) lista.push({ id: "contactos", texto: "Contactos" });
+      return lista;
+    }
+  },
+  created() { this.reloj = null; this.parado = false; },
+  mounted() { if (this.clave) this.empezar(); },
+  beforeUnmount() { this.parado = true; clearTimeout(this.reloj); },
+  methods: {
+    siNo,
+    entrar() {
+      const c = this.claveBorrador.trim();
+      if (!c) return;
+      this.clave = c; this.error = "";
+      guardarSesion("encuesta-clave", c);
+      this.empezar();
+    },
+    empezar() {
+      this.refrescar();
+      this.$nextTick(() => this.dibujarQR());
+    },
+    dibujarQR() {
+      const caja = this.$refs.qr;
+      if (!caja) return;
+      const dibujar = () => { try { caja.replaceChildren(); new QRCode(caja, { text: this.url, width: 180, height: 180 }); } catch (e) {} };
+      if (window.QRCode) { dibujar(); return; }
+      const s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+      s.onload = dibujar;
+      document.head.append(s);
+    },
+    async orden(accion, extra) {
+      try { await api(accion, Object.assign({ clave: this.clave }, extra)); } catch (e) {}
+      this.refrescar();
+    },
+    async refrescar() {
+      clearTimeout(this.reloj);
+      if (this.parado || !this.clave) return;
+      try {
+        const r = await api("panel", { clave: this.clave });
+        if (this.parado) return;
+        if (r && r.ok) {
+          this.$emit("evento", r);
+          if (JSON.stringify(r) !== JSON.stringify(this.datos)) this.datos = r;
+          const aptas = r.preguntas.filter(p => !esAbierta(p));
+          if (!aptas.find(p => p.id === this.cruceA)) this.cruceA = aptas[0] ? aptas[0].id : "";
+          if (!aptas.find(p => p.id === this.cruceB)) this.cruceB = aptas[1] ? aptas[1].id : this.cruceA;
+          if (this.pestana === "contactos" && !parDirectorio(r.preguntas)) this.pestana = "vivo";
+        } else if (r && r.error === "clave") {
+          this.clave = ""; this.datos = null; this.error = "Clave incorrecta.";
+          return;
+        }
+      } catch (e) { /* se reintenta */ }
+      this.reloj = setTimeout(() => this.refrescar(), 3000);
+    }
+  },
+  template: `
+    <div v-if="!clave" class="acceso tarjeta">
+      <h1>Pantalla del presentador</h1>
+      <label for="clave">Clave de presentador</label>
+      <input id="clave" type="password" autocomplete="off" v-model="claveBorrador" @keydown.enter.prevent="entrar">
+      <p class="nota">Está en la pestaña Config de la hoja de cálculo.</p>
+      <button class="btn" type="button" @click="entrar">Entrar</button>
+      <p class="estado mal" role="status">{{ error }}</p>
+    </div>
+
+    <div v-else class="pantalla">
+      <aside class="lateral">
+        <div class="marca">{{ titulo }}</div>
+        <div class="unirse">
+          <div class="nota">Para participar entra a</div>
+          <div class="url">{{ urlCorta }}</div>
+          <div class="qr" ref="qr"></div>
+        </div>
+        <p class="nota">{{ datos ? datos.filas.length : 0 }} participantes conectados</p>
+        <div class="nota">Preguntas (clic para lanzar)</div>
+        <ol v-if="datos" class="lista">
+          <li v-for="q in datos.preguntas" :key="q.id">
+            <button type="button" :aria-current="siNo(q.id === datos.estado.activa)" @click="orden('activar', { pregunta: q.id })"><b>{{ q.id }}</b>{{ q.texto }}</button>
+          </li>
+        </ol>
+      </aside>
+
+      <section v-if="datos" class="principal">
+        <div class="barra-sup">
+          <div role="tablist">
+            <button v-for="t in pestanas" :key="t.id" class="pestana" type="button" role="tab" :aria-selected="siNo(pestana === t.id)" @click="pestana = t.id">{{ t.texto }}</button>
+          </div>
+          <span class="hueco"></span>
+          <template v-if="pestana === 'vivo' && activa">
+            <button class="btn sec chico" type="button" @click="mostrar = !mostrar">{{ mostrar ? 'Ocultar resultados' : 'Mostrar resultados' }}</button>
+            <button class="btn sec chico" type="button" @click="orden(datos.estado.abierta ? 'cerrar' : 'abrir')">{{ datos.estado.abierta ? 'Cerrar votación' : 'Reabrir votación' }}</button>
+            <button class="btn sec chico" type="button" @click="orden('detener')">Quitar pregunta</button>
+            <button v-if="siguiente" class="btn chico" type="button" @click="orden('activar', { pregunta: siguiente.id })">Siguiente pregunta</button>
+          </template>
+        </div>
+
+        <template v-if="pestana === 'vivo'">
+          <template v-if="!activa">
+            <img v-if="imagen && !imagenRota" class="sello" :src="imagen" alt="" @error="imagenRota = true">
+            <h1>Elige una pregunta para empezar</h1>
+            <p class="conteo">Los participantes ven una pantalla de espera hasta que lances una. También puedes hacer clic en cualquier pregunta de la lista.</p>
+            <button v-if="siguiente" class="btn" type="button" @click="orden('activar', { pregunta: siguiente.id })">Lanzar la primera pregunta</button>
+          </template>
+          <template v-else>
+            <h1>{{ activa.texto }}</h1>
+            <p class="conteo">
+              <b>{{ respuestas.length }}</b> de {{ datos.filas.length }} respondieron
+              <span v-if="!datos.estado.abierta" class="cerrada">Votación cerrada</span>
+            </p>
+            <p v-if="!mostrar" class="nota">Resultados ocultos.</p>
+            <div v-else-if="activa.tipo === 'texto'" class="textos">
+              <div v-for="(v, i) in respuestas" :key="i">{{ v }}</div>
+            </div>
+            <template v-else-if="activa.tipo === 'nube'">
+              <p v-if="datos.estado.abierta" class="conteo">La nube de palabras aparece al cerrar la votación.</p>
+              <div v-else class="nube">
+                <span v-for="p in nube" :key="p.palabra" :style="{ fontSize: p.tam + 'em' }" :title="p.n + ' menciones'">{{ p.palabra }}</span>
+              </div>
+            </template>
+            <template v-else>
+              <div class="barras">
+                <div v-for="b in barras" :key="b.rotulo" class="barra">
+                  <div class="rotulo"><span>{{ b.rotulo }}</span><span>{{ b.n }} ({{ b.pct }} %)</span></div>
+                  <div class="pista"><i :style="{ width: b.pct + '%' }"></i></div>
+                </div>
+              </div>
+              <p v-if="promedio !== null" class="promedio">Promedio: <b>{{ promedio }}</b></p>
+            </template>
+          </template>
+        </template>
+
+        <template v-else-if="pestana === 'cruce'">
+          <h1>Cruce de respuestas</h1>
+          <p class="conteo">Cuántas personas dieron cada combinación de respuestas.</p>
+          <div class="cruce-sel">
+            <div>
+              <label for="cruce-a">Filas</label>
+              <select id="cruce-a" v-model="cruceA">
+                <option v-for="q in aptas" :key="q.id" :value="q.id">{{ q.id }} · {{ q.texto }}</option>
+              </select>
+            </div>
+            <div>
+              <label for="cruce-b">Columnas</label>
+              <select id="cruce-b" v-model="cruceB">
+                <option v-for="q in aptas" :key="q.id" :value="q.id">{{ q.id }} · {{ q.texto }}</option>
+              </select>
+            </div>
+          </div>
+          <p v-if="!tabla" class="nota">Hacen falta preguntas de opción o escala.</p>
+          <template v-else>
+            <div class="tabla-caja">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{{ tabla.a }} \\ {{ tabla.b }}</th>
+                    <th v-for="c in tabla.cols" :key="c" scope="col">{{ c }}</th>
+                    <th scope="col" class="total">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="f in tabla.filas" :key="f.rotulo">
+                    <th scope="row">{{ f.rotulo }}</th>
+                    <td v-for="(v, j) in f.celdas" :key="j">{{ v }}</td>
+                    <td class="total">{{ f.total }}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="total">Total</th>
+                    <td v-for="(v, j) in tabla.sumaCol" :key="j" class="total">{{ v }}</td>
+                    <td class="total">{{ tabla.total }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="nota">
+              {{ tabla.ambos }} personas respondieron ambas preguntas.
+              <template v-if="tabla.multiple">En preguntas de selección múltiple una persona cuenta en varias celdas.</template>
+            </p>
+          </template>
+        </template>
+
+        <template v-else>
+          <h1>Directorio de contactos</h1>
+          <p class="conteo">Por categoría: quiénes pertenecen y quiénes aceptan que los contacten desde ella.</p>
+          <div class="directorio">
+            <section v-for="d in directorio" :key="d.cat">
+              <h2>{{ d.cat }}</h2>
+              <h3>Pertenecen ({{ d.pertenecen.length }})</h3>
+              <ul v-if="d.pertenecen.length"><li v-for="(n, i) in d.pertenecen" :key="i">{{ n }}</li></ul>
+              <p v-else class="nota">Nadie todavía</p>
+              <h3>Aceptan contacto ({{ d.aceptan.length }})</h3>
+              <ul v-if="d.aceptan.length"><li v-for="(n, i) in d.aceptan" :key="i">{{ n }}</li></ul>
+              <p v-else class="nota">Nadie todavía</p>
+            </section>
+          </div>
+        </template>
+      </section>
+    </div>
+  `
+};
+
+function leerSesion(k) { try { return sessionStorage.getItem(k); } catch (e) { return memoria["s:" + k] || null; } }
+function guardarSesion(k, v) { memoria["s:" + k] = v; try { sessionStorage.setItem(k, v); } catch (e) {} }
+
+/* =====================================================================
+   APLICACIÓN
+   ===================================================================== */
+const Raiz = {
+  components: { VistaParticipante, VistaPantalla },
+  data() {
+    return {
+      demo: DEMO,
+      modo: location.hash === "#pantalla" ? "pantalla" : "participante",
+      ronda: 0,
+      evento: { titulo: "Encuesta en vivo", subtitulo: "", imagen: "" },
+      temaActual: ""
+    };
+  },
+  mounted() {
+    window.addEventListener("hashchange", () => {
+      this.modo = location.hash === "#pantalla" ? "pantalla" : "participante";
+    });
+  },
+  methods: {
+    /* Título y estética llegan con cada respuesta del servidor. */
+    recibir(r) {
+      const tema = temaSeguro(r.tema);
+      const firma = JSON.stringify(tema);
+      if (firma !== this.temaActual) { this.temaActual = firma; aplicarTema(tema); }
+      const titulo = String(r.titulo || "Encuesta en vivo");
+      if (titulo !== this.evento.titulo) { this.evento.titulo = titulo; document.title = "Encuesta en vivo · " + titulo; }
+      this.evento.subtitulo = String(r.subtitulo || "");
+      this.evento.imagen = tema.imagen;
+    },
+    otroParticipante() {
+      ["pid", "nombre", "enviadas"].forEach(k => borrar("encuesta-" + k));
+      this.modo = "participante";
+      this.ronda++;
+    }
+  },
+  template: `
+    <div v-if="demo" class="aviso">
+      <span>Modo demostración: nada sale de este navegador. Ver como:</span>
+      <button type="button" class="btn chico" :class="{ sec: modo !== 'participante' }" @click="modo = 'participante'">Participante</button>
+      <button type="button" class="btn chico" :class="{ sec: modo !== 'pantalla' }" @click="modo = 'pantalla'">Presentador</button>
+      <button type="button" class="btn chico sec" @click="otroParticipante">Sumar otro participante</button>
+    </div>
+    <vista-pantalla v-if="modo === 'pantalla'" v-bind="evento" @evento="recibir"></vista-pantalla>
+    <vista-participante v-else :key="ronda" v-bind="evento" @evento="recibir"></vista-participante>
+  `
+};
+
+if (window.Vue) {
+  Vue.createApp(Raiz).mount("#app");
+} else {
+  document.querySelector(".sin-vue").textContent =
+    "No se pudo cargar la página. Revisá la conexión a internet y volvé a abrirla.";
+}
+</script>
+</body>
+</html>
