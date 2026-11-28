@@ -360,7 +360,7 @@ function demo(accion, d) {
   const sala = !!s.estado.sala;
   const q = (sala && DEMO_PREGUNTAS.find(p => p.id === s.estado.activa)) || null;
   const base = { ok: true, titulo: DEMO_EVENTO.titulo, subtitulo: DEMO_EVENTO.subtitulo, tema: DEMO_EVENTO.tema };
-  if (accion === "estado") return Object.assign(base, { sala, pideCodigo: true, pregunta: q, abierta: !!(q && s.estado.abierta) });
+  if (accion === "estado") return Object.assign(base, { ronda: "demo", sala, pideCodigo: true, pregunta: q, abierta: !!(q && s.estado.abierta) });
   if (accion === "unirse") {
     if (!sala) return { ok: false, error: "sala" };
     if (String(d.codigo || "").trim().toUpperCase() !== DEMO_CODIGO) return { ok: false, error: "codigo" };
@@ -516,6 +516,18 @@ const VistaParticipante = {
       else if (esAbierta(q)) this.seleccion = previa == null ? "" : String(previa);
       else this.seleccion = previa == null ? null : previa;
     },
+    /* Si la organización vació la hoja desde la última visita, este navegador
+       olvida el nombre y las respuestas que tenía guardadas. */
+    revisarRonda(ronda) {
+      if (ronda == null) return;
+      const vista = leer("encuesta-ronda");
+      if (String(ronda) === vista) return;
+      guardar("encuesta-ronda", String(ronda));
+      if (vista === null && !this.nombre) return;
+      this.nombre = ""; this.enviadas = {}; this.mensaje = null;
+      borrar("encuesta-nombre"); borrar("encuesta-enviadas");
+      this.prepararSeleccion();
+    },
     marcada(o) {
       if (this.pregunta.tipo !== "multiple") return this.seleccion === o;
       return Array.isArray(this.seleccion) && this.seleccion.indexOf(o) >= 0;
@@ -574,6 +586,7 @@ const VistaParticipante = {
         if (this.parado) return;
         if (r && r.ok) {
           this.$emit("evento", r);
+          this.revisarRonda(r.ronda);
           this.sala = r.sala !== false;
           this.pideCodigo = !!r.pideCodigo;
           if (JSON.stringify(r.pregunta || null) !== JSON.stringify(this.pregunta)) this.pregunta = r.pregunta || null;
